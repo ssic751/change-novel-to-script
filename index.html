@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>소설 오디오 대본 변환기</title>
+<meta name="description" content="소설 원고를 장면, 해설, 인물별 대사, 효과음, 음악 지시로 나눈 오디오 드라마 대본으로 각색하는 도구. Claude API를 사용합니다.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121212);--ink:light-dark(#161616,#ecebe8);--mut:light-dark(#67635d,#a29e97);--pan:light-dark(#f2f0ec,#1c1c1c);--ln:light-dark(#dcd8d1,#303030);--red:light-dark(#cf3420,#ff6b54);--band:light-dark(#cf3420,#a92a19);--teal:light-dark(#0c666c,#63c7cd);--sfx:light-dark(#fbe6e1,#3a1c17);--mus:light-dark(#dff0f0,#15302f);--hl:light-dark(#fff3c4,#3b3413)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "IBM Plex Sans KR",system-ui,sans-serif;overflow-x:clip;word-break:keep-all;overflow-wrap:anywhere}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--ln);background:var(--bg);font-weight:500}
+button:hover{border-color:var(--ink)}button:disabled{opacity:.45;cursor:default;border-color:var(--ln)}
+:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+input,select,textarea{font-size:16px;border:1px solid var(--ln);border-radius:8px;background:var(--bg)}
+a{color:var(--teal)}
+h2{font-size:20px;line-height:1.2;margin:0}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.band{background:var(--band);color:#fff}
+.band div{max-width:1240px;margin:0 auto;padding:28px 20px 26px;display:flex;flex-wrap:wrap;gap:8px 28px;align-items:end;justify-content:space-between}
+.band h1{font-size:clamp(30px,5vw,46px);line-height:1.05;margin:0;font-weight:700;letter-spacing:-.01em}
+.band p{margin:0;max-width:34em;font-size:16px;opacity:.95}
+.lamp{display:inline-block;width:.42em;height:.42em;border-radius:50%;background:#fff;margin-inline-end:.3em;vertical-align:.18em;box-shadow:0 0 0 .14em rgba(255,255,255,.35)}
+</style>
+<header class="band"><div>
+  <h1><span class="lamp"></span>소설을 오디오 대본으로</h1>
+  <p>원고를 넣으면 Claude가 장면·해설·대사·효과음으로 나눈 대본을 써 줍니다. 줄마다 고치고, 배역 목소리로 들어 보고, 텍스트로 내보내세요.</p>
+</div></header>
+
+<style>
+.wrap{max-width:1240px;margin:0 auto;padding:24px 20px 48px;display:grid;gap:28px}
+@media(min-width:1000px){.wrap{grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);align-items:start}}
+.hd{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;margin-bottom:12px}
+.note{font-size:13px;color:var(--mut);margin:0}
+.keybox{background:var(--pan);border-radius:12px;padding:14px 16px;margin-bottom:22px}
+.keybox summary{cursor:pointer;font-weight:700;min-height:28px}
+.keybox .grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,12em);gap:8px;margin-top:10px}
+.keybox input,.keybox select{min-height:44px;padding:0 12px;width:100%}
+@media(max-width:600px){.keybox .grid{grid-template-columns:minmax(0,1fr)}}
+.keybox label.rem{display:flex;align-items:center;gap:8px;min-height:40px;font-size:15px;cursor:pointer}
+.keybox .rem input{width:20px;height:20px;min-height:0;accent-color:var(--red)}
+#keystate{font-size:13px;font-weight:500;margin-inline-start:6px}
+.keybox:not(.is-compat) .compat,.keybox.is-compat .anth{display:none!important}
+#src{width:100%;min-height:340px;padding:14px 16px;line-height:1.75;resize:vertical;background:var(--pan);border-color:transparent}
+#src:focus{border-color:var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-top:10px}
+.file{position:relative;display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:1px solid var(--ln);border-radius:8px;cursor:pointer;font-weight:500}
+.file input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.file:focus-within{outline:3px solid var(--teal);outline-offset:2px}
+#count{font-size:14px;color:var(--mut);margin-inline-start:auto}
+fieldset{border:0;padding:0;margin:22px 0 0}
+legend{font-weight:700;font-size:15px;padding:0;margin-bottom:8px}
+.seg{display:flex;flex-wrap:wrap;border:1px solid var(--ln);border-radius:10px;overflow:hidden}
+.seg label{flex:1 1 0;min-width:6.5em;position:relative}
+.seg input{position:absolute;opacity:0;inset:0;cursor:pointer}
+.seg span{display:flex;flex-direction:column;justify-content:center;min-height:48px;padding:6px 12px;font-size:15px;border-inline-end:1px solid var(--ln);text-align:center;line-height:1.3}
+.seg label:last-child span{border-inline-end:0}
+.seg small{font-size:13px;color:var(--mut)}
+.seg input:checked+span{background:var(--ink);color:var(--bg)}
+.seg input:checked+span small{color:inherit;opacity:.75}
+.seg input:focus-visible+span{outline:3px solid var(--teal);outline-offset:-3px}
+.chk{display:flex;flex-wrap:wrap;gap:6px 18px}
+.chk label{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer}
+.chk input{width:20px;height:20px;accent-color:var(--red)}
+#extra{width:100%;min-height:64px;padding:10px 12px;resize:vertical}
+.go{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:22px}
+#go{background:var(--red);border-color:var(--red);color:#fff;font-size:17px;font-weight:700;padding:0 28px;min-height:52px}
+#go:hover{filter:brightness(1.07)}
+#status{flex:1 1 100%;margin:0;font-size:15px;color:var(--mut);min-height:1.6em}
+#status.busy::before{content:"";display:inline-block;width:.6em;height:.6em;border-radius:50%;background:var(--red);margin-inline-end:.5em;animation:blink 1s infinite}
+@keyframes blink{50%{opacity:.2}}
+</style>
+<main class="wrap">
+<section class="in" aria-labelledby="h-src">
+  <details class="keybox" id="keybox">
+    <summary>AI 연결<span id="keystate"></span></summary>
+    <div class="grid">
+      <select id="prov" aria-label="AI 서비스" style="grid-column:1/-1">
+        <option value="anthropic">Anthropic · Claude</option>
+        <option value="compat">OpenAI 호환 API · OpenRouter, OpenAI 등</option>
+      </select>
+      <input id="base" class="compat" type="url" spellcheck="false" placeholder="API 주소, 예: https://openrouter.ai/api/v1" aria-label="API 주소" style="grid-column:1/-1">
+      <input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="API 키" aria-label="API 키">
+      <input id="cmodel" class="compat" spellcheck="false" placeholder="모델 이름" aria-label="모델 이름">
+      <select id="model" class="anth" aria-label="모델">
+        <option value="claude-sonnet-5-5">Sonnet 5.5 · 추천</option>
+        <option value="claude-opus-5-5">Opus 5.5 · 고품질</option>
+        <option value="claude-haiku-5-5">Haiku 5.5 · 빠르고 저렴</option>
+      </select>
+    </div>
+    <label class="rem"><input type="checkbox" id="remember" checked>이 브라우저에 키 기억하기</label>
+    <label class="rem compat"><input type="checkbox" id="fade" checked>노골적인 장면은 암시로 처리</label>
+    <p class="note compat">OpenAI 형식의 /chat/completions를 지원하는 서비스라면 붙일 수 있어요. 키는 이 브라우저에서 위 주소로만 보내지고, 요금은 키 주인에게 청구돼요. 브라우저에서 직접 부르는 걸 막아 둔 서비스는 연결되지 않아요. 원고와 결과물이 그 서비스의 이용 정책에 맞는지는 직접 확인해 주세요.</p>
+    <p class="note anth">키는 <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">Anthropic 콘솔</a>에서 만들 수 있어요. 키는 이 브라우저에서 api.anthropic.com으로만 보내지고, 사용 요금은 키 주인에게 청구돼요. 공용 컴퓨터에서는 ‘기억하기’를 꺼 주세요.</p>
+  </details>
+
+  <div class="hd"><h2 id="h-src">원고</h2><p class="note" id="samplenote">예시 원고와 예시 대본이 들어 있어요. 내 원고로 바꿔 넣어 보세요.</p></div>
+  <textarea id="src" spellcheck="false" placeholder="소설 원고를 여기에 붙여 넣거나 .txt 파일을 끌어다 놓으세요."></textarea>
+  <div class="row">
+    <label class="file">텍스트 파일 열기<input id="file" type="file" accept=".txt,.md,text/plain"></label>
+    <button id="clear" type="button">비우기</button>
+    <span id="count"></span>
+  </div>
+
+  <fieldset><legend>대본 형식</legend>
+    <div class="seg">
+      <label><input type="radio" name="fmt" id="fmt-drama" value="drama"><span>오디오 드라마<small>여러 성우</small></span></label>
+      <label><input type="radio" name="fmt" id="fmt-book" value="book"><span>오디오북 낭독<small>원문 서술 중심</small></span></label>
+      <label><input type="radio" name="fmt" id="fmt-reading" value="reading"><span>낭독극<small>해설자가 이끔</small></span></label>
+    </div>
+  </fieldset>
+  <fieldset><legend>해설 비중</legend>
+    <div class="seg">
+      <label><input type="radio" name="narr" id="narr-none" value="none"><span>없음<small>대사·소리로만</small></span></label>
+      <label><input type="radio" name="narr" id="narr-low" value="low"><span>최소</span></label>
+      <label><input type="radio" name="narr" id="narr-mid" value="mid"><span>보통</span></label>
+      <label><input type="radio" name="narr" id="narr-high" value="high"><span>풍부하게</span></label>
+    </div>
+  </fieldset>
+  <fieldset><legend>각색 정도</legend>
+    <div class="seg">
+      <label><input type="radio" name="adapt" id="adapt-faithful" value="faithful"><span>원문 충실</span></label>
+      <label><input type="radio" name="adapt" id="adapt-natural" value="natural"><span>귀에 맞게 각색</span></label>
+      <label><input type="radio" name="adapt" id="adapt-compact" value="compact"><span>압축</span></label>
+    </div>
+  </fieldset>
+  <fieldset><legend>넣을 지시</legend>
+    <div class="chk">
+      <label><input type="checkbox" id="o-sfx">효과음</label>
+      <label><input type="checkbox" id="o-music">음악</label>
+      <label><input type="checkbox" id="o-dir">연기 지시</label>
+    </div>
+  </fieldset>
+  <fieldset><legend><label for="extra">추가 요청 (선택)</label></legend>
+    <textarea id="extra" placeholder="예: 주인공 독백은 1인칭 내레이션으로, 사투리는 살려 주세요."></textarea>
+  </fieldset>
+
+  <div class="go">
+    <button id="go" type="button">대본으로 바꾸기</button>
+    <button id="stop" type="button" hidden>중지</button>
+    <p id="status" role="status" aria-live="polite"></p>
+  </div>
+</section>
+
+<style>
+.out{display:grid;gap:16px}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.tools .play{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.tools select{min-height:44px;padding:0 10px}
+body:not(.has-tts) .play,body:not(.has-tts) #rate,body:not(.has-tts) [data-a=play],body:not(.has-tts) .tts-only{display:none}
+#stats{font-size:14px;color:var(--mut);margin:0}
+#stats b{color:var(--ink);font-size:20px;font-weight:700;margin-inline-end:2px}
+.cast{background:var(--pan);border-radius:12px;padding:14px 16px}
+.cast h3{font-size:15px;margin:0 0 8px}
+.cm{display:grid;grid-template-columns:minmax(0,7.5em) minmax(0,1fr) minmax(0,9em) minmax(0,6.5em) auto;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--ln)}
+body:not(.has-tts) .cm{grid-template-columns:minmax(0,7.5em) minmax(0,1fr) auto}
+.cm:first-of-type{border-top:0}
+.cm input,.cm select{min-height:40px;padding:0 10px;width:100%}
+.cm input[data-k=name]{font-weight:700;color:var(--teal)}
+.cm .n{font-size:13px;color:var(--mut);white-space:nowrap}
+.cm .fixed{font-weight:700;padding-inline-start:10px}
+@media(max-width:700px){.cm,body:not(.has-tts) .cm{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}.cm input[data-k=desc],.cm .desc{grid-column:1/-1;grid-row:2}}
+</style>
+<section class="out" aria-labelledby="h-out">
+  <div class="hd" style="margin:0">
+    <h2 id="h-out">대본</h2>
+    <p id="stats"></p>
+  </div>
+  <div class="tools">
+    <button id="listen" class="play" type="button">처음부터 듣기</button>
+    <select id="rate" aria-label="읽기 속도">
+      <option value="0.85">느리게</option><option value="1">보통 속도</option><option value="1.15">조금 빠르게</option><option value="1.3">빠르게</option>
+    </select>
+    <button id="undo" type="button" disabled>되돌리기</button>
+    <button id="copy" type="button">텍스트 복사</button>
+    <button id="save" type="button">.txt로 저장</button>
+  </div>
+  <div class="cast"><h3>배역과 목소리</h3><div id="cast"></div>
+    <p class="note tts-only" style="margin-top:8px">듣기는 이 기기에 깔린 음성을 써요. 한국어 음성이 하나뿐이면 ‘높이’로 배역을 구분해 보세요.</p></div>
+
+<style>
+#script{border:1px solid var(--ln);border-radius:12px;padding:8px 0;background:var(--bg)}
+.ln{display:grid;grid-template-columns:6.5em minmax(0,1fr) auto;gap:4px 14px;padding:7px 16px;align-items:start;border-inline-start:3px solid transparent}
+.ln:hover,.ln:focus-within{background:var(--pan)}
+.ln.on{background:var(--hl);border-inline-start-color:var(--red)}
+.who{font-weight:700;color:var(--teal);padding-top:1px}
+.lab{font-size:13px;font-weight:500;color:var(--mut);padding-top:3px}
+[contenteditable]{outline:none;border-radius:4px}
+[contenteditable]:focus{box-shadow:0 0 0 2px var(--teal)}
+.txt:empty::before{content:"내용을 입력하세요";color:var(--mut)}
+.dir{color:var(--mut)}
+.dir:not(:empty)::before{content:"("}.dir:not(:empty)::after{content:") "}
+.dir:empty{display:none}
+.ln:focus-within .dir:empty{display:inline-block;margin-inline-end:6px}
+.ln:focus-within .dir:empty::before{content:"(연기 지시)";opacity:.6}
+.t-scene{margin-top:12px;padding-top:12px;border-top:1px solid var(--ln)}
+.t-scene:first-child{margin-top:0;border-top:0}
+.t-scene .lab{color:var(--red);font-weight:700}
+.t-scene .txt{font-weight:700}
+.t-narr .txt{color:light-dark(#3d3a35,#d2cec7)}
+.t-sfx .lab,.t-music .lab{justify-self:start;padding:1px 8px;border-radius:5px;color:var(--red);background:var(--sfx);margin-top:2px}
+.t-music .lab{color:var(--teal);background:var(--mus)}
+.t-sfx .txt,.t-music .txt{font-size:15px;color:var(--mut)}
+.t-gap{background:var(--sfx);border-inline-start-color:var(--red)}
+.t-gap .lab{color:var(--red);font-weight:700}
+.act{display:flex;gap:2px;opacity:0}
+.ln:hover .act,.ln:focus-within .act{opacity:1}
+.act button,.act select{min-height:32px;min-width:32px;padding:0 6px;font-size:14px;border-color:transparent;background:transparent;color:var(--mut)}
+.act button:hover,.act select:hover{border-color:var(--ln);color:var(--ink)}
+.empty{padding:40px 20px;text-align:center;color:var(--mut);margin:0}
+@media(hover:none){.act{opacity:1}}
+@media(max-width:600px){.ln{grid-template-columns:minmax(0,1fr) auto}.ln .tx{grid-column:1/-1;grid-row:2}.act button,.act select{min-height:40px;min-width:40px}}
+footer{max-width:1240px;margin:0 auto;padding:0 20px 32px;font-size:13px;color:var(--mut)}
+</style>
+  <div id="script" aria-label="대본"></div>
+  <p class="note">줄을 눌러 바로 고칠 수 있어요. 줄 오른쪽 메뉴로 종류를 바꾸거나, 줄을 추가·삭제하거나, 그 줄부터 들을 수 있어요.</p>
+</section>
+</main>
+<footer>원고와 대본은 이 브라우저에만 저장돼요. 각색할 때 원고는 선택한 AI 서비스로 보내집니다.</footer>
+
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const KEY = 'novel2audio.v1', KEYKEY = 'novel2audio.apikey', MODELKEY = 'novel2audio.model', PROVKEY = 'novel2audio.prov', BASEKEY = 'novel2audio.base', CMODELKEY = 'novel2audio.cmodel';
+const TYPES = {scene:'장면', narr:'해설', line:'대사', sfx:'효과음', music:'음악', gap:'변환 안 됨'};
+const PITCH = [['0.75','낮게'],['0.9','조금 낮게'],['1','보통 높이'],['1.12','조금 높게'],['1.3','높게']];
+const PROT = ['1','0.75','1.3','0.9','1.12'];
+const CE = (() => { try { const d = document.createElement('div'); d.contentEditable = 'plaintext-only'; return d.contentEditable === 'plaintext-only' ? 'plaintext-only' : 'true'; } catch { return 'true'; } })();
+const ls = {get:k => { try { return localStorage.getItem(k); } catch { return null; } }, set:(k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} }};
+
+const SAMPLE_SRC = `비가 그친 새벽, 수진은 낡은 라디오 수리점의 셔터를 반쯤 올렸다. 녹슨 쇠가 긁히는 소리가 텅 빈 골목에 길게 울렸다.
+
+"또 이렇게 일찍 나왔어?"
+
+옆 가게 국밥집 주인 박 씨가 김이 오르는 솥 너머로 고개를 내밀었다.
+
+"아버지가 고치다 만 게 있어서요." 수진은 젖은 우산을 털며 대답했다.
+
+작업대 위에는 먼지를 뒤집어쓴 진공관 라디오가 놓여 있었다. 그녀가 다이얼을 천천히 돌리자, 지직거리는 잡음 사이로 낯선 남자의 목소리가 흘러나왔다.
+
+"……들리십니까. 여기는 1987년 11월, 서울입니다."
+
+수진의 손이 멈췄다. 박 씨가 국자를 내려놓고 가게 안으로 들어섰다.
+
+"방금, 뭐라고 한 거야?"`;
+
+const SAMPLE_CAST = [
+  {name:'수진', desc:'아버지의 라디오 수리점을 물려받은 20대 후반 여성. 차분하고 말수가 적다.', voice:'', pitch:'1.12'},
+  {name:'박 씨', desc:'옆 가게 국밥집 주인, 60대 남성. 무뚝뚝하지만 정이 많다.', voice:'', pitch:'0.75'},
+  {name:'라디오 속 남자', desc:'정체를 알 수 없는 옛날 방송 아나운서.', voice:'', pitch:'0.9'}
+];
+const SAMPLE_LINES = [
+  ['scene','','','새벽, 비 그친 골목. 라디오 수리점 앞'],
+  ['sfx','','','처마 끝에서 떨어지는 빗방울, 멀리 첫차 지나가는 소리'],
+  ['narr','','','비가 그친 새벽, 수진은 낡은 라디오 수리점의 셔터를 반쯤 올린다.'],
+  ['sfx','','','녹슨 셔터가 길게 긁히며 올라가는 소리'],
+  ['line','박 씨','멀리서, 솥 김 너머로','또 이렇게 일찍 나왔어?'],
+  ['line','수진','우산을 털며, 담담하게','아버지가 고치다 만 게 있어서요.'],
+  ['sfx','','','가게 문 종소리, 젖은 발걸음'],
+  ['narr','','','작업대 위에는 먼지를 뒤집어쓴 진공관 라디오가 놓여 있다.'],
+  ['sfx','','','다이얼이 천천히 돌아가는 소리, 지직거리는 잡음'],
+  ['line','라디오 속 남자','아주 먼 곳에서, 잡음 섞인 필터','……들리십니까. 여기는 1987년 11월, 서울입니다.'],
+  ['music','','','낮은 현악 한 음이 길게 깔린다'],
+  ['narr','','','수진의 손이 멈춘다.'],
+  ['sfx','','','국자 내려놓는 소리, 다가오는 발걸음'],
+  ['line','박 씨','바로 곁에서, 낮게','방금, 뭐라고 한 거야?'],
+  ['music','','','음악이 뚝 끊기고 잡음만 남는다']
+];
+const DEF_OPTS = {fmt:'drama', narr:'mid', adapt:'natural', sfx:true, music:true, dir:true, extra:'', fade:true};
+
+let S, undo = [], uid = 1, ctl = null, busy = false, playing = false, rq = 0, st = 0, gen = 0, voices = [];
+const synth = window.speechSynthesis;
+
+function sampleState(){
+  return {src:SAMPLE_SRC, opts:{...DEF_OPTS}, narrVoice:'', narrPitch:'1', rate:'1', sample:true,
+    cast:SAMPLE_CAST.map(c => ({...c})),
+    lines:SAMPLE_LINES.map(([t,who,dir,text], i) => ({id:i+1, t, who, dir, text}))};
+}
+
+/* ---------- 렌더링 ---------- */
+function row(l, i){
+  const lab = l.t === 'line'
+    ? `<div class="who" contenteditable="${CE}" data-f="who" spellcheck="false">${esc(l.who)}</div>`
+    : `<div class="who lab">${TYPES[l.t]}</div>`;
+  const dir = l.t === 'line' ? `<span class="dir" contenteditable="${CE}" data-f="dir">${esc(l.dir)}</span>` : '';
+  const opts = Object.entries(TYPES).filter(([k]) => k !== 'gap' || l.t === 'gap').map(([k,v]) => `<option value="${k}"${k === l.t ? ' selected' : ''}>${v}</option>`).join('');
+  return `<div class="ln t-${l.t}" data-i="${i}" data-id="${l.id}">${lab}<div class="tx">${dir}<span class="txt" contenteditable="${CE}" data-f="text">${esc(l.text)}</span></div>`
+    + `<div class="act"><select data-a="type" aria-label="줄 종류">${opts}</select>`
+    + `<button type="button" data-a="play" title="이 줄부터 듣기" aria-label="이 줄부터 듣기">&#9654;&#xFE0E;</button>`
+    + `<button type="button" data-a="add" title="아래에 줄 추가" aria-label="아래에 줄 추가">+</button>`
+    + `<button type="button" data-a="del" title="줄 삭제" aria-label="줄 삭제">&times;</button></div></div>`;
+}
+function renderScript(){
+  const el = $('#script');
+  el.innerHTML = S.lines.length ? S.lines.map(row).join('')
+    : `<p class="empty">${busy ? 'Claude가 원고를 읽고 있어요…' : '아직 대본이 없어요. 왼쪽에 원고를 넣고 ‘대본으로 바꾸기’를 눌러 주세요.'}</p>`;
+}
+function sel(k, idx, val, list, label){
+  return `<select class="tts-only" data-c="${idx}" data-k="${k}" aria-label="${label}">${list.map(([v,n]) => `<option value="${esc(v)}"${v === val ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
+}
+function voiceList(){ return [['','기본 음성'], ...voices.map(v => [v.voiceURI, v.name.replace(/^(Microsoft|Google)\s*/, '')])]; }
+function renderCast(){
+  const cnt = {}; let narr = 0, vl = voiceList();
+  for (const l of S.lines) { if (l.t === 'line') cnt[l.who] = (cnt[l.who] || 0) + 1; if (l.t === 'narr') narr++; }
+  const head = `<div class="cm"><span class="fixed">해설</span><span class="note desc">내레이터</span>${sel('voice', -1, S.narrVoice, vl, '목소리')}${sel('pitch', -1, S.narrPitch, PITCH, '높이')}<span class="n">${narr}줄</span></div>`;
+  $('#cast').innerHTML = head + S.cast.map((c, i) =>
+    `<div class="cm"><input data-c="${i}" data-k="name" value="${esc(c.name)}" aria-label="배역 이름">`
+    + `<input data-c="${i}" data-k="desc" value="${esc(c.desc)}" placeholder="인물 설명" aria-label="인물 설명">`
+    + sel('voice', i, c.voice, vl, '목소리') + sel('pitch', i, c.pitch, PITCH, '높이') + `<span class="n">${cnt[c.name] || 0}줄</span></div>`).join('');
+}
+function renderStats(){
+  let chars = 0, fx = 0, d = 0;
+  for (const l of S.lines) { if (l.t === 'line' || l.t === 'narr') chars += l.text.replace(/\s/g, '').length; if (l.t === 'sfx' || l.t === 'music') fx++; if (l.t === 'line') d++; }
+  const min = S.lines.length ? Math.max(1, Math.round(chars / 330 + fx * 3 / 60)) : 0;
+  $('#stats').innerHTML = S.lines.length ? `약 <b>${min}</b>분 · 대사 ${d}줄 · 인물 ${S.cast.length}명 · 전체 ${S.lines.length}줄` : '';
+  $('#undo').disabled = !undo.length;
+}
+function renderSide(){ renderCast(); renderStats(); save(); }
+function render(){ renderScript(); renderSide(); $('#samplenote').hidden = !S.sample; }
+function sched(){ if (rq) return; rq = requestAnimationFrame(() => { rq = 0; render(); }); }
+function save(){ clearTimeout(st); st = setTimeout(() => ls.set(KEY, JSON.stringify(S)), 400); }
+
+function pushUndo(){ undo.push(JSON.stringify({cast:S.cast, lines:S.lines})); if (undo.length > 50) undo.shift(); $('#undo').disabled = false; }
+function doUndo(){ const p = undo.pop(); if (!p) return; Object.assign(S, JSON.parse(p)); render(); }
+
+function ensureCast(name){
+  if (name && !S.cast.some(c => c.name === name)) S.cast.push({name, desc:'', voice:'', pitch:PROT[S.cast.length % PROT.length]});
+}
+
+/* ---------- API 키 ---------- */
+const prov = () => $('#prov').value;
+const keyName = () => KEYKEY + (prov() === 'compat' ? '.compat' : '');
+const keyOk = () => $('#key').value.trim().length > 10 && (prov() !== 'compat' || ($('#base').value.trim().startsWith('https://') && $('#cmodel').value.trim()));
+function applyProv(){
+  $('#keybox').classList.toggle('is-compat', prov() === 'compat');
+  $('#key').value = ls.get(keyName()) || '';
+  keyState();
+}
+function keyState(){
+  const ok = keyOk();
+  $('#keystate').textContent = ok ? ' · 입력됨' : ' · 필요해요';
+  $('#keystate').style.color = ok ? 'var(--teal)' : 'var(--red)';
+}
+function storeKey(){ ls.set(keyName(), $('#remember').checked && $('#key').value.trim() ? $('#key').value.trim() : null); keyState(); }
+$('#key').addEventListener('input', storeKey);
+$('#remember').addEventListener('change', storeKey);
+$('#model').addEventListener('change', () => ls.set(MODELKEY, $('#model').value));
+$('#prov').addEventListener('change', () => { ls.set(PROVKEY, prov()); applyProv(); });
+$('#base').addEventListener('input', () => { ls.set(BASEKEY, $('#base').value.trim()); keyState(); });
+$('#cmodel').addEventListener('input', () => { ls.set(CMODELKEY, $('#cmodel').value.trim()); keyState(); });
+$('#fade').addEventListener('change', () => { S.opts.fade = $('#fade').checked; save(); });
+
+/* ---------- 원고 입력과 옵션 ---------- */
+function split(src){
+  const MAX = 3500, out = []; let cur = '';
+  const add = s => { if ((cur + s).length > MAX && cur.trim()) { out.push(cur); cur = ''; } cur += s; };
+  for (const p of src.replace(/\r/g, '').split(/\n+/)) {
+    if (p.length > MAX) { for (const s of (p.match(/[^.!?…。]+[.!?…。]*["'”’」』]*\s*/g) || [p])) add(s); cur += '\n'; }
+    else add(p + '\n');
+  }
+  if (cur.trim()) out.push(cur);
+  return out.map(s => s.trim()).filter(Boolean);
+}
+function updCount(){
+  const v = $('#src').value.trim();
+  if (!v) { $('#count').textContent = ''; return; }
+  const n = split(v).length;
+  $('#count').textContent = `${v.length.toLocaleString()}자` + (n > 1 ? ` · ${n}부분으로 나눠 변환` : '');
+}
+function syncFields(){
+  $('#src').value = S.src || '';
+  const o = S.opts;
+  for (const k of ['fmt','narr','adapt']) { const r = $(`#${k}-${o[k]}`); if (r) r.checked = true; }
+  $('#o-sfx').checked = !!o.sfx; $('#o-music').checked = !!o.music; $('#o-dir').checked = !!o.dir;
+  $('#extra').value = o.extra || '';
+  $('#rate').value = S.rate || '1';
+  $('#fade').checked = o.fade !== false;
+  updCount();
+}
+function readOpts(){
+  const o = S.opts;
+  for (const k of ['fmt','narr','adapt']) { const r = document.querySelector(`input[name=${k}]:checked`); if (r) o[k] = r.value; }
+  o.sfx = $('#o-sfx').checked; o.music = $('#o-music').checked; o.dir = $('#o-dir').checked; o.extra = $('#extra').value;
+  save();
+}
+document.querySelectorAll('fieldset input, #extra').forEach(e => e.addEventListener('change', readOpts));
+$('#extra').addEventListener('input', readOpts);
+$('#src').addEventListener('input', () => { S.src = $('#src').value; updCount(); save(); });
+$('#clear').addEventListener('click', () => { S.src = ''; $('#src').value = ''; updCount(); save(); $('#src').focus(); });
+
+async function loadFile(f){
+  if (!f) return;
+  const buf = await f.arrayBuffer();
+  let t = new TextDecoder('utf-8').decode(buf);
+  if ((t.match(/\uFFFD/g) || []).length > 3) { try { t = new TextDecoder('euc-kr').decode(buf); } catch {} }
+  S.src = t; $('#src').value = t; updCount(); save();
+  $('#status').textContent = `‘${f.name}’을 불러왔어요.`;
+}
+$('#file').addEventListener('change', e => { loadFile(e.target.files[0]); e.target.value = ''; });
+$('#src').addEventListener('dragover', e => e.preventDefault());
+$('#src').addEventListener('drop', e => { const f = e.dataTransfer?.files?.[0]; if (f) { e.preventDefault(); loadFile(f); } });
+
+/* ---------- Claude 각색 ---------- */
+function prompt(part, k, n){
+  const o = S.opts;
+  const fmt = {
+    drama:'여러 성우가 연기하는 오디오 드라마. 인물의 말은 모두 대사 줄로 나눈다.',
+    book:'성우 한두 명이 읽는 오디오북식 낭독 대본. 따옴표 안의 말은 대사 줄로 나눈다.',
+    reading:'라디오 낭독극. 핵심 대사는 인물이 연기한다.'}[o.fmt];
+  const SHOW = '원작의 서술에 있던 정보(누가 있는지, 어디인지, 무엇을 하는지, 무엇이 보이는지, 인물의 감정)는 대사와 효과음, 음악으로 옮긴다. 인물이 서로 이름이나 호칭을 부르게 하고, 보고 있는 것과 하는 행동, 놓인 상황을 말로 자연스럽게 드러내게 한다(예: “이 라디오, 아버지가 고치다 만 거네.”). 필요하면 원작에 없는 짧은 대사나 혼잣말, 소리를 더해도 되지만 인물의 성격과 사건은 바꾸지 않는다. 청취자가 해설 없이 들어도 장면을 머릿속에 그릴 수 있어야 한다.';
+  const narr = {
+    none:'narr 줄은 하나도 쓰지 않는다. ' + SHOW,
+    low:'narr 줄은 대사나 소리로는 도저히 전할 수 없는 정보(긴 시간 경과, 회상으로 넘어가는 순간 등)에만 쓰고, 한 장면에 많아야 한 줄, 한 문장으로 짧게 쓴다. 해설로 쓰고 싶은 내용도 먼저 대사와 소리로 옮길 수 있는지 따져 본다. ' + SHOW,
+    mid:'해설은 적당한 분량으로 쓰되, 대사와 소리로 전할 수 있는 것은 그쪽으로 옮긴다.',
+    high:'해설을 풍부하게 써서 묘사와 분위기를 살린다.'}[o.narr];
+  const adapt = {
+    faithful:'원문 문장과 대사를 최대한 그대로 쓰고, 귀로 들어 어색한 곳만 다듬는다. 원고 내용을 처음부터 끝까지 빠짐없이 순서대로 옮긴다.',
+    natural:'귀로 듣기 좋게 자연스럽게 각색한다. 눈으로만 알 수 있는 묘사는 소리, 대사, 해설로 옮긴다. 원고 내용을 처음부터 끝까지 순서대로 다룬다.',
+    compact:'핵심 사건과 중요한 대사만 남겨 분량을 절반 정도로 압축한다.'}[o.adapt];
+  const known = S.cast.map(c => `${c.name}${c.desc ? ' — ' + c.desc : ''}`).join('\n');
+  const tail = S.lines.slice(-4).map(l => l.t === 'line' ? `${l.who}: ${l.text}` : `[${TYPES[l.t]}] ${l.text}`).join('\n');
+  return `너는 소설을 오디오 대본으로 각색하는 전문 작가다. 아래 소설 원고를 귀로만 듣는 청취자를 위한 대본으로 바꿔라.
+
+형식: ${fmt}
+해설 분량(형식 설명보다 우선): ${narr}
+각색: ${adapt}
+${o.sfx ? '효과음: 귀로 들려야 할 행동과 공간을 sfx 줄로 넣는다. 장면마다 한두 개에서 서너 개 정도로, 과하지 않게.' : '효과음: sfx 줄은 쓰지 않는다.'}
+${o.music ? '음악: 장면 전환과 감정의 고비에 music 줄을 넣는다.' : '음악: music 줄은 쓰지 않는다.'}
+${o.dir ? '연기 지시: 대사마다 성우에게 필요한 짧은 지시(예: 속삭이듯, 멀리서, 울먹이며)를 dir에 넣는다.' : '연기 지시: dir은 항상 빈 문자열로 둔다.'}
+
+규칙:
+- 대본은 원고와 같은 언어로 쓴다. 한국어 원고면 한국어로 쓴다.
+- 해설은 현재형으로, 소리 내어 읽기 좋은 문장으로 쓴다.
+- 화자 이름은 원고에 나온 이름을 쓰고, 같은 인물은 끝까지 같은 이름으로 쓴다. 이름이 없으면 ‘남자 1’, ‘경비원’처럼 붙이고 계속 그 이름을 쓴다.
+- 대사 줄 하나는 한 사람의 한 호흡이다. 긴 말은 여러 줄로 나눠도 된다.
+- 시간이나 장소가 바뀌면 scene 줄로 알린다. scene 줄은 제작진용 표시일 뿐 청취자에게 들리지 않으므로, 장소와 시간도 소리나 대사로 전해지게 한다.
+${S.opts.fade !== false || prov() !== 'compat' ? `- 노골적인 성행위 묘사가 나오는 대목은 대본에 그대로 옮기지 않는다. 그 장면 직전의 대사와 분위기까지만 살리고, music 줄(음악을 쓰지 않는 설정이면 sfx 줄)로 장면을 닫은 뒤 다음 장면으로 넘어가 암시로 처리한다. 인물의 감정선과 이야기 흐름은 끊기지 않게 한다.
+` : ''}${k > 0 ? `- 이 원고는 긴 소설의 ${k + 1}/${n} 부분이고, 앞부분은 이미 각색했다. 바로 이어서 쓴다. 이미 소개한 인물은 cast로 다시 내지 않는다. 원고가 새 장면으로 시작하지 않으면 scene 줄로 시작하지 않는다.
+이미 등장한 인물:
+${known || '(없음)'}
+직전 대본의 마지막 줄들:
+${tail || '(없음)'}` : `- 이 원고는 ${n > 1 ? `긴 소설의 1/${n} 부분이다.` : '한 편 전체다.'} 첫 줄은 scene 줄로 시작한다.`}
+${o.extra.trim() ? `\n작가의 추가 요청(위 규칙보다 우선): ${o.extra.trim()}\n` : ''}
+출력 형식: JSON 객체를 한 줄에 하나씩(JSON Lines). 앞뒤 설명, 코드 블록 표시, 빈 줄 없이 객체만 쓴다.
+{"t":"cast","who":"이름","text":"인물 한 줄 소개(나이대, 성격, 목소리 느낌)"}  ← 새로 등장하는 인물, 그 인물의 첫 대사 바로 앞에
+{"t":"scene","text":"시간, 장소"}
+{"t":"narr","text":"해설 문장"}
+{"t":"line","who":"화자 이름","dir":"연기 지시","text":"대사"}
+{"t":"sfx","text":"효과음 설명"}
+{"t":"music","text":"음악 지시"}
+
+원고:
+<<<
+${part}
+>>>`;
+}
+function take(s){
+  s = s.trim().replace(/,$/, '');
+  if (!s || s.startsWith('```')) return;
+  let o; try { o = JSON.parse(s); } catch { return; }
+  if (!o || typeof o !== 'object') return;
+  if (o.t === 'cast') {
+    const name = String(o.who || '').trim(); if (!name) return;
+    const c = S.cast.find(c => c.name === name);
+    if (c) { if (!c.desc) c.desc = String(o.text || ''); }
+    else S.cast.push({name, desc:String(o.text || ''), voice:'', pitch:PROT[S.cast.length % PROT.length]});
+  } else if (TYPES[o.t] && o.text && !(o.t === 'narr' && S.opts.narr === 'none')) {
+    const l = {id:uid++, t:o.t, text:String(o.text).trim(), who:'', dir:''};
+    if (o.t === 'line') { l.who = String(o.who || '인물').trim(); l.dir = String(o.dir || '').trim(); ensureCast(l.who); }
+    S.lines.push(l);
+  }
+  sched();
+}
+
+/* Anthropic Messages API를 스트리밍으로 부르고, 글자가 올 때마다 onDelta를 부른다. */
+async function callClaude(text, signal, onDelta){
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method:'POST', signal,
+    headers:{
+      'content-type':'application/json',
+      'x-api-key':$('#key').value.trim(),
+      'anthropic-version':'2023-06-01',
+      'anthropic-dangerous-direct-browser-access':'true'
+    },
+    body:JSON.stringify({model:$('#model').value, max_tokens:16000, stream:true, messages:[{role:'user', content:text}]})
+  });
+  if (!res.ok) {
+    let m = ''; try { m = (await res.json()).error?.message || ''; } catch {}
+    throw {status:res.status, message:m};
+  }
+  const rd = res.body.getReader(), dec = new TextDecoder();
+  let buf = '', stop = '';
+  for (;;) {
+    const {done, value} = await rd.read();
+    if (done) break;
+    buf += dec.decode(value, {stream:true});
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+      if (!line.startsWith('data:')) continue;
+      let ev; try { ev = JSON.parse(line.slice(5)); } catch { continue; }
+      if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta') onDelta(ev.delta.text);
+      else if (ev.type === 'message_delta') stop = ev.delta?.stop_reason || stop;
+      else if (ev.type === 'error') throw {status:ev.error?.type === 'overloaded_error' ? 529 : 0, message:ev.error?.message || ''};
+    }
+  }
+  return stop;
+}
+/* OpenAI 호환 /chat/completions를 스트리밍으로 부른다. */
+async function callCompat(text, signal, onDelta){
+  const res = await fetch($('#base').value.trim().replace(/\/+$/, '') + '/chat/completions', {
+    method:'POST', signal,
+    headers:{'content-type':'application/json', 'authorization':'Bearer ' + $('#key').value.trim()},
+    body:JSON.stringify({model:$('#cmodel').value.trim(), max_tokens:16000, stream:true, messages:[{role:'user', content:text}]})
+  });
+  if (!res.ok) {
+    let m = ''; try { const j = await res.json(); m = j.error?.message || j.message || ''; } catch {}
+    throw {status:res.status, message:m};
+  }
+  const rd = res.body.getReader(), dec = new TextDecoder();
+  let buf = '', stop = '';
+  for (;;) {
+    const {done, value} = await rd.read();
+    if (done) break;
+    buf += dec.decode(value, {stream:true});
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+      if (!line.startsWith('data:')) continue;
+      const d = line.slice(5).trim(); if (d === '[DONE]') continue;
+      let ev; try { ev = JSON.parse(d); } catch { continue; }
+      if (ev.error) throw {status:+ev.error.code || 0, message:ev.error.message || ''};
+      const ch = ev.choices?.[0]; if (!ch) continue;
+      if (ch.delta?.content) onDelta(ch.delta.content);
+      if (ch.finish_reason) stop = {length:'max_tokens', content_filter:'refusal'}[ch.finish_reason] || ch.finish_reason;
+    }
+  }
+  return stop;
+}
+const callAI = (...a) => prov() === 'compat' ? callCompat(...a) : callClaude(...a);
+
+function errMsg(e){
+  if (e?.name === 'AbortError') return '중지했어요. 여기까지 만든 대본은 그대로 남겨 뒀어요.';
+  if (e instanceof TypeError) return prov() === 'compat' ? 'API에 연결하지 못했어요. 주소가 맞는지, 그 서비스가 브라우저에서 직접 부르는 것을 허용하는지 확인해 주세요.' : '네트워크에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.';
+  const m = String(e?.message || '');
+  const base = {
+    400: /credit/i.test(m) ? 'API 크레딧 잔액이 부족해요. Anthropic 콘솔에서 결제 상태를 확인해 주세요.' : '요청이 거절됐어요.',
+    401:'API 키가 올바르지 않아요. 키를 다시 확인해 주세요.',
+    403:'이 키로는 해당 모델을 쓸 권한이 없어요.',
+    404:'선택한 모델을 찾지 못했어요. 다른 모델을 골라 주세요.',
+    413:'원고가 너무 길어요. 나눠서 넣어 주세요.',
+    429:'요청 한도에 닿았어요. 잠시 뒤에 다시 시도해 주세요.',
+    529:'Claude 서버가 붐벼요. 잠시 뒤에 다시 시도해 주세요.'
+  }[e?.status] || '연결이 끊겼어요. 여기까지 만든 대본은 남겨 뒀어요. 다시 시도해 주세요.';
+  return m && e?.status !== 401 ? `${base} (${m})` : base;
+}
+function setBusy(b){
+  busy = b; $('#go').disabled = b; $('#stop').hidden = !b;
+  $('#status').classList.toggle('busy', b);
+}
+$('#go').addEventListener('click', async () => {
+  const src = $('#src').value.trim(), status = $('#status');
+  if (!src) { status.textContent = '먼저 소설 원고를 넣어 주세요.'; $('#src').focus(); return; }
+  if (!keyOk()) { status.textContent = prov() === 'compat' ? '먼저 API 주소(https://로 시작), 키, 모델 이름을 넣어 주세요.' : '먼저 Claude API 키를 넣어 주세요.'; $('#keybox').open = true; $('#key').focus(); return; }
+  if (src.length > 120000) { status.textContent = '한 번에 12만 자까지 바꿀 수 있어요. 장 단위로 나눠 넣어 주세요.'; return; }
+  readOpts();
+  const parts = split(src);
+  if (S.lines.length && !S.sample) pushUndo();
+  stopSpeech();
+  S.lines = []; S.cast = []; S.sample = false; uid = 1;
+  setBusy(true); render();
+  ctl = new AbortController();
+  let cut = false;
+  try {
+    for (let k = 0; k < parts.length; k++) {
+      const pre = parts.length > 1 ? `${k + 1}/${parts.length} 부분 ` : '';
+      status.textContent = `${pre}원고를 읽는 중…`;
+      let pend = '';
+      const l0 = S.lines.length, c0 = S.cast.length;
+      const stop = await callAI(prompt(parts[k], k, parts.length), ctl.signal, d => {
+        status.textContent = `${pre}대본을 쓰는 중…`;
+        const ls_ = (pend + d).split('\n'); pend = ls_.pop(); ls_.forEach(take);
+      });
+      take(pend);
+      if (stop === 'max_tokens') cut = true;
+      if (stop === 'refusal') { S.lines.length = l0; S.cast.length = c0; }
+      if (S.lines.length === l0) gap(parts[k], k, parts.length);
+    }
+    status.textContent = doneMsg(cut ? ' 일부 부분은 길이 한도에 걸려 끝이 잘렸을 수 있어요.' : '');
+  } catch (e) {
+    status.textContent = errMsg(e);
+  } finally {
+    setBusy(false); render();
+  }
+});
+$('#stop').addEventListener('click', () => ctl?.abort());
+
+function gap(part, k, n){
+  const a = part.replace(/\s+/g, ' ').trim();
+  S.lines.push({id:uid++, t:'gap', who:'', dir:'', text:`원고${n > 1 ? ` ${k + 1}/${n} 부분` : ''}이 변환되지 않았어요. 이 부분은 직접 각색해 주세요. 시작: “${a.slice(0, 40)}…” 끝: “…${a.slice(-40)}”`});
+  sched();
+}
+function doneMsg(extra){
+  const g = S.lines.filter(l => l.t === 'gap').length;
+  return `완료! 대본 ${S.lines.length}줄을 만들었어요.` + (extra || '') + (g ? ` 변환되지 않은 부분 ${g}곳은 빨간 줄을 보고 직접 채워 주세요.` : '');
+}
+
+/* ---------- 대본 편집 ---------- */
+const sc = $('#script');
+sc.addEventListener('focusout', e => {
+  const el = e.target.closest?.('[data-f]'); if (!el) return;
+  const i = +el.closest('.ln').dataset.i, f = el.dataset.f, l = S.lines[i]; if (!l) return;
+  const v = el.textContent.replace(/\s+/g, ' ').trim();
+  if (l[f] === v) return;
+  pushUndo(); l[f] = v; if (el.textContent !== v) el.textContent = v;
+  if (f === 'who') ensureCast(v);
+  renderSide();
+});
+sc.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.isComposing && e.target.closest('[data-f]')) { e.preventDefault(); e.target.blur(); }
+});
+sc.addEventListener('paste', e => {
+  if (!e.target.closest?.('[data-f]') || CE === 'plaintext-only') return;
+  e.preventDefault(); document.execCommand('insertText', false, e.clipboardData.getData('text/plain'));
+});
+sc.addEventListener('change', e => {
+  const s = e.target.closest('select[data-a=type]'); if (!s) return;
+  const l = S.lines[+s.closest('.ln').dataset.i]; if (!l) return;
+  pushUndo(); l.t = s.value;
+  if (l.t === 'line' && !l.who) { l.who = S.cast[0]?.name || '인물'; ensureCast(l.who); }
+  render();
+});
+sc.addEventListener('click', e => {
+  const b = e.target.closest('button[data-a]'); if (!b) return;
+  const i = +b.closest('.ln').dataset.i, a = b.dataset.a;
+  if (a === 'del') { pushUndo(); S.lines.splice(i, 1); render(); }
+  else if (a === 'add') {
+    pushUndo(); S.lines.splice(i + 1, 0, {id:nextId(), t:'narr', who:'', dir:'', text:''}); render();
+    sc.querySelector(`.ln[data-i="${i + 1}"] .txt`)?.focus();
+  }
+  else if (a === 'play') listen(i, true);
+});
+function nextId(){ uid = Math.max(uid, ...S.lines.map(l => l.id + 1)); return uid++; }
+
+$('#cast').addEventListener('change', e => {
+  const el = e.target, idx = +el.dataset.c, k = el.dataset.k; if (!k) return;
+  if (idx === -1) { if (k === 'voice') S.narrVoice = el.value; else S.narrPitch = el.value; save(); return; }
+  const c = S.cast[idx]; if (!c) return;
+  if (k === 'name') {
+    const v = el.value.trim(), old = c.name;
+    if (!v || S.cast.some((x, j) => j !== idx && x.name === v)) { el.value = old; return; }
+    pushUndo(); c.name = v; S.lines.forEach(l => { if (l.who === old) l.who = v; }); render();
+  } else { c[k] = el.value; save(); }
+});
+$('#undo').addEventListener('click', doUndo);
+addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !e.target.closest?.('input,textarea,[contenteditable]')) { e.preventDefault(); doUndo(); }
+});
+
+/* ---------- 내보내기 ---------- */
+function toText(){
+  const head = S.cast.length ? '등장인물\n' + S.cast.map(c => `- ${c.name}${c.desc ? ': ' + c.desc : ''}`).join('\n') + '\n\n' : '';
+  return head + S.lines.map(l => ({
+    scene:`\n[장면] ${l.text}`, gap:`\n[변환 안 됨] ${l.text}\n`, narr:`해설: ${l.text}`, sfx:`(효과음) ${l.text}`, music:`(음악) ${l.text}`,
+    line:`${l.who}${l.dir ? ` (${l.dir})` : ''}: ${l.text}`}[l.t])).join('\n').trim() + '\n';
+}
+$('#copy').addEventListener('click', async () => {
+  if (!S.lines.length) return;
+  try { await navigator.clipboard.writeText(toText()); $('#status').textContent = '대본을 클립보드에 복사했어요.'; }
+  catch { $('#status').textContent = '복사가 막혔어요. 대본을 직접 선택해 복사해 주세요.'; }
+});
+$('#save').addEventListener('click', () => {
+  if (!S.lines.length) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([toText()], {type:'text/plain;charset=utf-8'}));
+  a.download = '오디오 대본.txt';
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+});
+
+/* ---------- 듣기 (브라우저 음성) ---------- */
+function hl(id){
+  sc.querySelectorAll('.ln.on').forEach(x => x.classList.remove('on'));
+  if (id == null) return;
+  const r = sc.querySelector(`.ln[data-id="${id}"]`);
+  if (r) { r.classList.add('on'); r.scrollIntoView({block:'nearest', behavior:'smooth'}); }
+}
+function setPlaying(p){ playing = p; $('#listen').textContent = p ? '듣기 멈추기' : '처음부터 듣기'; if (!p) hl(null); }
+function stopSpeech(){ gen++; if (synth) synth.cancel(); setPlaying(false); }
+function listen(from, restart){
+  if (!synth) return;
+  if (playing && !restart) { stopSpeech(); return; }
+  stopSpeech();
+  const g = gen, rate = +S.rate || 1;
+  const todo = S.lines.slice(from).filter(l => (l.t === 'narr' || l.t === 'line') && l.text);
+  if (!todo.length) { $('#status').textContent = '읽을 해설이나 대사가 없어요.'; return; }
+  todo.forEach((l, j) => {
+    const c = l.t === 'line' ? S.cast.find(c => c.name === l.who) : null;
+    const vu = l.t === 'narr' ? S.narrVoice : c?.voice, p = l.t === 'narr' ? S.narrPitch : c?.pitch;
+    const u = new SpeechSynthesisUtterance(l.text);
+    u.lang = 'ko-KR'; u.rate = rate; u.pitch = +p || 1;
+    const v = voices.find(v => v.voiceURI === vu); if (v) { u.voice = v; u.lang = v.lang; }
+    u.onstart = () => { if (g === gen) hl(l.id); };
+    if (j === todo.length - 1) u.onend = () => { if (g === gen) setPlaying(false); };
+    u.onerror = ev => { if (g === gen && ev.error !== 'interrupted' && ev.error !== 'canceled') setPlaying(false); };
+    synth.speak(u);
+  });
+  setPlaying(true);
+}
+$('#listen').addEventListener('click', () => listen(0, false));
+$('#rate').addEventListener('change', () => { S.rate = $('#rate').value; save(); });
+
+if (synth && window.SpeechSynthesisUtterance) {
+  document.body.classList.add('has-tts');
+  const loadVoices = () => {
+    const all = synth.getVoices();
+    voices = all.filter(v => /^ko/i.test(v.lang));
+    if (!voices.length) voices = all;
+    if (S && !$('#cast').contains(document.activeElement)) renderCast();
+  };
+  loadVoices();
+  synth.addEventListener?.('voiceschanged', loadVoices);
+  addEventListener('pagehide', () => synth.cancel());
+}
+
+/* ---------- 시작 ---------- */
+let saved = null;
+try { saved = JSON.parse(ls.get(KEY)); } catch {}
+S = saved && saved.opts && Array.isArray(saved.lines) ? saved : sampleState();
+S.opts = {...DEF_OPTS, ...S.opts};
+S.narrPitch ??= '1'; S.narrVoice ??= ''; S.rate ??= '1';
+S.cast.forEach((c, i) => { c.pitch ??= PROT[i % PROT.length]; c.voice ??= ''; });
+uid = S.lines.reduce((m, l) => Math.max(m, l.id + 1), 1);
+const p0 = ls.get(PROVKEY); if (p0 === 'compat') $('#prov').value = p0;
+$('#base').value = ls.get(BASEKEY) || 'https://openrouter.ai/api/v1';
+$('#cmodel').value = ls.get(CMODELKEY) || '';
+applyProv();
+const m0 = ls.get(MODELKEY); if (m0 && [...$('#model').options].some(o => o.value === m0)) $('#model').value = m0;
+if (!keyOk()) $('#keybox').open = true;
+syncFields(); render();
+}
+</script>
+</body>
+</html>
